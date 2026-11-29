@@ -7,13 +7,20 @@ export function portalMomentum(current:Observation,history:Observation[]){
  const nearest=(hours:number,tolerance:number)=>past.filter(p=>Math.abs(current.time-p.time-hours*H)<=tolerance*H).sort((a,b)=>Math.abs(current.time-a.time-hours*H)-Math.abs(current.time-b.time-hours*H))[0];
  const prior=nearest(24,3),short=nearest(4,1);
  const days=Array.from({length:14},(_,i)=>nearest((i+1)*24,3)).filter((p):p is Observation=>!!p&&p.volume>0);
- if(!prior||prior.volume<=0||!short||days.length<7)return {status:'warming up',score:null,days:days.length};
+ if(!prior||prior.volume<=0||!short||days.length<7){
+ const recent=past.filter(p=>current.time-p.time>=15*60000&&current.time-p.time<=2*H).sort((a,b)=>a.time-b.time)[0];
+ if(!recent||recent.volume<=0)return {status:'initial scan',score:null,days:days.length,confidence:'insufficient',strategies:[] as string[]};
+ const vg=current.volume/recent.volume-1,pg=current.floor/recent.floor-1;
+ const clamp=(n:number)=>Math.max(0,Math.min(1,n));
+ const strategies=[vg>.05&&Math.abs(pg)<.05?'Volume expansion':null,pg<-.05&&vg>0?'Pullback watch':null,pg>.03&&pg<.12&&vg>.05?'Momentum watch':null].filter((x):x is string=>x!==null);
+ return {status:'provisional · no alert',score:Math.min(69,Math.round(100*(.7*clamp(vg/.15)+.3*clamp(1-Math.abs(pg)/.12)))),days:days.length,confidence:'low',strategies,volumeGrowth:vg,priceGrowth:pg};
+ }
  const values=days.map(p=>p.volume).sort((a,b)=>a-b),mid=Math.floor(values.length/2),median=(values[Math.floor((values.length-1)/2)]+values[mid])/2;
  const volumeGrowth=current.volume/prior.volume-1,priceGrowth=current.floor/prior.floor-1,shortMove=current.floor/short.floor-1;
  const clamp=(n:number)=>Math.max(0,Math.min(1,n));
  const score=Math.round(100*(.45*clamp(volumeGrowth)+.35*clamp(current.volume/median-1)+.2*clamp(1-Math.abs(priceGrowth-.04)/.16)));
  const watch=score>=75&&volumeGrowth>.25&&priceGrowth>=-.1&&priceGrowth<=.18&&shortMove<=.12;
- return {status:watch?'volume watch':'monitor',score,days:days.length,volumeGrowth,priceGrowth};
+ return {status:watch?'volume watch':'monitor',score,days:days.length,confidence:'baseline available',strategies:[volumeGrowth>.25?'Volume expansion':'Volume neutral',priceGrowth<0?'Pullback':'Price momentum'],volumeGrowth,priceGrowth};
 }
 export class PortalHistory {
  constructor(privateDb:DatabaseSync){this.db=privateDb;this.db.exec('CREATE TABLE IF NOT EXISTS portal_observations(id TEXT NOT NULL,ts INTEGER NOT NULL,name TEXT NOT NULL,floor REAL NOT NULL,volume REAL NOT NULL,PRIMARY KEY(id,ts));');}
