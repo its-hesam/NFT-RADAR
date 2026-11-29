@@ -25,6 +25,27 @@ export function portalMomentum(current:Observation,history:Observation[]){
 export class PortalHistory {
  constructor(privateDb:DatabaseSync){this.db=privateDb;this.db.exec('CREATE TABLE IF NOT EXISTS portal_observations(id TEXT NOT NULL,ts INTEGER NOT NULL,name TEXT NOT NULL,floor REAL NOT NULL,volume REAL NOT NULL,PRIMARY KEY(id,ts));');}
  db:DatabaseSync;
+ async backfill(token:string,rows:PortalCollection[],now=Date.now()){
+ const from=new Date(now-15*24*H).toISOString(),to=new Date(now).toISOString();
+ const state=this.db.prepare('SELECT value FROM settings WHERE key=?');
+ const pending=rows.filter(r=>now-Number(state.get('portal-history:'+r.id)?.value??0)>86400000).slice(0,5);
+ let completed=0;
+ for(const r of pending){
+ await new Promise(resolve=>setTimeout(resolve,1150));
+ const url=new URL('https://portal-market.com/partners/collections/'+encodeURIComponent(r.id)+'/metrics');
+ url.searchParams.set('group_by','day');url.searchParams.set('from',from);url.searchParams.set('to',to);
+ const res=await fetch(url,{headers:{Authorization:'partners '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(!res.ok)throw Error('Portals history HTTP '+res.status);
+ const data=await res.json();if(!Array.isArray(data.history))throw Error('Invalid history response');
+ // Interval volumes are not rolling 24h snapshots. Keep a separate table.
+ this.db.exec('CREATE TABLE IF NOT EXISTS portal_daily_metrics(id TEXT,ts INTEGER,floor REAL,volume REAL,PRIMARY KEY(id,ts))');
+ const q=this.db.prepare('INSERT OR REPLACE INTO portal_daily_metrics VALUES(?,?,?,?)');
+ this.db.exec('BEGIN');try{for(const p of data.history){const ts=Date.parse(p.interval_time),floor=Number(p.floor_price),volume=Number(p.total_volume);if(p.collection_id===r.id&&Number.isFinite(ts)&&ts<now&&Number.isFinite(floor)&&floor>0&&Number.isFinite(volume)&&volume>=0)q.run(r.id,ts,floor,volume);}
+ this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('portal-history:'+r.id,String(now));this.db.exec('COMMIT');completed++;}catch(e){this.db.exec('ROLLBACK');throw e;}
+ }return completed;
+ }
+ dailyCount(id:string){const exists=this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='portal_daily_metrics'").get();return exists?Number(this.db.prepare('SELECT COUNT(*) AS n FROM portal_daily_metrics WHERE id=?').get(id)?.n??0):0;}
+
  save(rows:PortalCollection[],now=Date.now()){const q=this.db.prepare('INSERT OR IGNORE INTO portal_observations VALUES(?,?,?,?,?)');this.db.exec('BEGIN');try{for(const r of rows)q.run(r.id,now,r.name,r.floor,r.volume);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}}
- ranks(rows:PortalCollection[],now:number){const q=this.db.prepare('SELECT id,name,floor,volume,ts AS time FROM portal_observations WHERE id=? AND ts>=? AND ts<?');return rows.map(r=>({row:r,...portalMomentum({id:r.id,name:r.name,floor:r.floor,volume:r.volume,time:now},q.all(r.id,now-15*24*H,now) as unknown as Observation[])})).sort((a,b)=>(b.score??-1)-(a.score??-1));}
+ ranks(rows:PortalCollection[],now:number){const q=this.db.prepare('SELECT id,name,floor,volume,ts AS time FROM portal_observations WHERE id=? AND ts>=? AND ts<?');return rows.map(r=>({row:r,importedDays:this.dailyCount(r.id),...portalMomentum({id:r.id,name:r.name,floor:r.floor,volume:r.volume,time:now},q.all(r.id,now-15*24*H,now) as unknown as Observation[])})).sort((a,b)=>(b.score??-1)-(a.score??-1));}
 }
