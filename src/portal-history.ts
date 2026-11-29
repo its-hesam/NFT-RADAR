@@ -2,6 +2,25 @@ import type {DatabaseSync} from 'node:sqlite';
 import type {PortalCollection} from './portals.ts';
 const H=3600000;
 export type Observation={id:string;name:string;floor:number;volume:number;time:number};
+export type DailyMetric={time:number;floor:number;volume:number};
+export function historicalResearch(current:Observation,metrics:DailyMetric[],live:Observation[]){
+ const day=24*H;
+ const closed=metrics.filter(p=>p.time<=current.time-day&&p.time>=current.time-15*day&&Number.isFinite(p.floor)&&p.floor>0&&Number.isFinite(p.volume)&&p.volume>=0).sort((a,b)=>a.time-b.time);
+ const unique=[...new Map(closed.map(p=>[Math.floor(p.time/day),p])).values()];
+ if(unique.length<3)return null;
+ const volumes=unique.map(p=>p.volume).sort((a,b)=>a-b),mid=Math.floor(volumes.length/2),median=(volumes[Math.floor((volumes.length-1)/2)]+volumes[mid])/2;
+ if(median<=0)return null;
+ const last=unique.at(-1)!;if(current.time-last.time>3*day)return null;
+ const vg=current.volume/median-1,pg=current.floor/last.floor-1;
+ const recent=live.filter(p=>p.id===current.id&&p.time<=current.time-15*60000&&p.time>=current.time-2*H).sort((a,b)=>a.time-b.time)[0];
+ const short=recent?current.floor/recent.floor-1:null;
+ const clamp=(n:number)=>Math.max(0,Math.min(1,n));
+ const strategies=[{name:'Volume expansion',score:Math.round(100*clamp(vg))},{name:'Quiet demand proxy',score:Math.round(100*clamp(vg)*clamp(1-Math.abs(pg)/.15))},{name:'Floor recovery',score:Math.round(100*clamp((current.floor/Math.min(...unique.slice(-5).map(p=>p.floor))-1)/.15)*clamp(vg))}];
+ const raw=Math.round(.45*strategies[0].score+.35*strategies[1].score+.2*strategies[2].score);
+ const risk=pg>.18||pg<-.15||(short!==null&&Math.abs(short)>.12)||vg>5?'high':'unverified';
+ const score=risk==='high'?Math.min(49,raw):Math.min(85,raw);
+ return {score,confidence:unique.length>=7&&recent?'moderate':'low',status:risk==='high'?'risk blocked':score>=75&&unique.length>=7&&recent?'historical watch':'historical research',strategies:strategies.map(x=>x.name+' '+x.score+'/100'),risk,days:unique.length,volumeGrowth:vg,priceGrowth:pg};
+}
 export function portalMomentum(current:Observation,history:Observation[]){
  const past=history.filter(p=>p.id===current.id&&p.time<current.time&&p.floor>0&&p.volume>=0);
  const nearest=(hours:number,tolerance:number)=>past.filter(p=>Math.abs(current.time-p.time-hours*H)<=tolerance*H).sort((a,b)=>Math.abs(current.time-a.time-hours*H)-Math.abs(current.time-b.time-hours*H))[0];
@@ -40,12 +59,13 @@ export class PortalHistory {
  // Interval volumes are not rolling 24h snapshots. Keep a separate table.
  this.db.exec('CREATE TABLE IF NOT EXISTS portal_daily_metrics(id TEXT,ts INTEGER,floor REAL,volume REAL,PRIMARY KEY(id,ts))');
  const q=this.db.prepare('INSERT OR REPLACE INTO portal_daily_metrics VALUES(?,?,?,?)');
- this.db.exec('BEGIN');try{for(const p of data.history){const ts=Date.parse(p.interval_time),floor=Number(p.floor_price),volume=Number(p.total_volume);if(p.collection_id===r.id&&Number.isFinite(ts)&&ts<now&&Number.isFinite(floor)&&floor>0&&Number.isFinite(volume)&&volume>=0)q.run(r.id,ts,floor,volume);}
+ this.db.exec('BEGIN');try{for(const p of data.history){const ts=Date.parse(p.interval_time),floor=Number(p.floor_price),volume=Number(p.total_volume);if((p.collection_id===undefined||p.collection_id===r.id)&&Number.isFinite(ts)&&ts<now&&Number.isFinite(floor)&&floor>0&&Number.isFinite(volume)&&volume>=0)q.run(r.id,ts,floor,volume);}
  this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('portal-history:'+r.id,String(now));this.db.exec('COMMIT');completed++;}catch(e){this.db.exec('ROLLBACK');throw e;}
  }return completed;
  }
+ dailyMetrics(id:string):DailyMetric[]{const exists=this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='portal_daily_metrics'").get();return exists?this.db.prepare('SELECT ts AS time,floor,volume FROM portal_daily_metrics WHERE id=? ORDER BY ts').all(id) as unknown as DailyMetric[]:[];}
  dailyCount(id:string){const exists=this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='portal_daily_metrics'").get();return exists?Number(this.db.prepare('SELECT COUNT(*) AS n FROM portal_daily_metrics WHERE id=?').get(id)?.n??0):0;}
 
  save(rows:PortalCollection[],now=Date.now()){const q=this.db.prepare('INSERT OR IGNORE INTO portal_observations VALUES(?,?,?,?,?)');this.db.exec('BEGIN');try{for(const r of rows)q.run(r.id,now,r.name,r.floor,r.volume);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}}
- ranks(rows:PortalCollection[],now:number){const q=this.db.prepare('SELECT id,name,floor,volume,ts AS time FROM portal_observations WHERE id=? AND ts>=? AND ts<?');return rows.map(r=>({row:r,importedDays:this.dailyCount(r.id),...portalMomentum({id:r.id,name:r.name,floor:r.floor,volume:r.volume,time:now},q.all(r.id,now-15*24*H,now) as unknown as Observation[])})).sort((a,b)=>(b.score??-1)-(a.score??-1));}
+ ranks(rows:PortalCollection[],now:number){const q=this.db.prepare('SELECT id,name,floor,volume,ts AS time FROM portal_observations WHERE id=? AND ts>=? AND ts<?');return rows.map(r=>{const current={id:r.id,name:r.name,floor:r.floor,volume:r.volume,time:now},live=q.all(r.id,now-15*24*H,now) as unknown as Observation[],daily=this.dailyMetrics(r.id),base=portalMomentum(current,live),imported=historicalResearch(current,daily,live);return {row:r,importedDays:daily.length,source:imported&&base.confidence!=='baseline available'?'historical daily':'rolling snapshots',...(imported&&base.confidence!=='baseline available'?imported:base)};}).sort((a,b)=>(b.score??-1)-(a.score??-1));}
 }
