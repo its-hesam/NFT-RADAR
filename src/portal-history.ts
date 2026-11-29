@@ -1,0 +1,23 @@
+import type {DatabaseSync} from 'node:sqlite';
+import type {PortalCollection} from './portals.ts';
+const H=3600000;
+export type Observation={id:string;name:string;floor:number;volume:number;time:number};
+export function portalMomentum(current:Observation,history:Observation[]){
+ const past=history.filter(p=>p.id===current.id&&p.time<current.time&&p.floor>0&&p.volume>=0);
+ const nearest=(hours:number,tolerance:number)=>past.filter(p=>Math.abs(current.time-p.time-hours*H)<=tolerance*H).sort((a,b)=>Math.abs(current.time-a.time-hours*H)-Math.abs(current.time-b.time-hours*H))[0];
+ const prior=nearest(24,3),short=nearest(4,1);
+ const days=Array.from({length:14},(_,i)=>nearest((i+1)*24,3)).filter((p):p is Observation=>!!p&&p.volume>0);
+ if(!prior||prior.volume<=0||!short||days.length<7)return {status:'warming up',score:null,days:days.length};
+ const values=days.map(p=>p.volume).sort((a,b)=>a-b),mid=Math.floor(values.length/2),median=(values[Math.floor((values.length-1)/2)]+values[mid])/2;
+ const volumeGrowth=current.volume/prior.volume-1,priceGrowth=current.floor/prior.floor-1,shortMove=current.floor/short.floor-1;
+ const clamp=(n:number)=>Math.max(0,Math.min(1,n));
+ const score=Math.round(100*(.45*clamp(volumeGrowth)+.35*clamp(current.volume/median-1)+.2*clamp(1-Math.abs(priceGrowth-.04)/.16)));
+ const watch=score>=75&&volumeGrowth>.25&&priceGrowth>=-.1&&priceGrowth<=.18&&shortMove<=.12;
+ return {status:watch?'volume watch':'monitor',score,days:days.length,volumeGrowth,priceGrowth};
+}
+export class PortalHistory {
+ constructor(privateDb:DatabaseSync){this.db=privateDb;this.db.exec('CREATE TABLE IF NOT EXISTS portal_observations(id TEXT NOT NULL,ts INTEGER NOT NULL,name TEXT NOT NULL,floor REAL NOT NULL,volume REAL NOT NULL,PRIMARY KEY(id,ts));');}
+ db:DatabaseSync;
+ save(rows:PortalCollection[],now=Date.now()){const q=this.db.prepare('INSERT OR IGNORE INTO portal_observations VALUES(?,?,?,?,?)');this.db.exec('BEGIN');try{for(const r of rows)q.run(r.id,now,r.name,r.floor,r.volume);this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}}
+ ranks(rows:PortalCollection[],now:number){const q=this.db.prepare('SELECT id,name,floor,volume,ts AS time FROM portal_observations WHERE id=? AND ts>=? AND ts<?');return rows.map(r=>({row:r,...portalMomentum({id:r.id,name:r.name,floor:r.floor,volume:r.volume,time:now},q.all(r.id,now-15*24*H,now) as unknown as Observation[])})).sort((a,b)=>(b.score??-1)-(a.score??-1));}
+}
