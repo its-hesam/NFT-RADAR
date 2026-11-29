@@ -1,0 +1,9 @@
+services:
+  radar:
+    build: .
+    env_file: .env
+    volumes:
+      - radar-data:/app/data
+    restart: unless-stopped
+volumes:
+  radar-data:

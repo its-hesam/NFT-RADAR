@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {alpha,defaults} from '../src/alpha.ts';import {replay} from '../src/replay.ts';import type {Snapshot} from '../src/engine.ts';
+const now=1700000000000,H=3600000;
+const row=(timestamp:number,extra:Partial<Snapshot>={}):Snapshot=>({collection:'Gift',market:'A',floor:10,volume24h:100,sales24h:20,buyers24h:15,timestamp,...extra});
+const history=Array.from({length:12},(_,i)=>row(now-(i+1)*24*H)).concat(Array.from({length:8},(_,i)=>row(now-(i+1)*H)));
+const current=row(now,{floor:10.4,volume24h:250,sales24h:45,buyers24h:35});
+const peer=row(now,{market:'B',floor:10.5});
+test('strong broad demand qualifies',()=>assert.equal(alpha(current,history,[peer])?.eligible,true));
+test('missing buyers fail closed',()=>assert.equal(alpha({...current,buyers24h:undefined},history,[peer])?.eligible,false));
+test('price spike blocked',()=>assert.equal(alpha({...current,floor:15},history,[peer])?.eligible,false));
+test('future data cannot establish baseline',()=>assert.equal(alpha(current,[row(now+24*H)],[]) ,null));
+test('budget hard veto',()=>assert.equal(alpha(current,history,[peer],{...defaults,maxPrice:5})?.eligible,false));
+test('insufficient baseline withheld',()=>assert.equal(alpha(current,history.slice(0,2),[peer])?.eligible,false));
+test('empty replay has no fabricated performance',()=>assert.equal(replay([]).winRate,null));
