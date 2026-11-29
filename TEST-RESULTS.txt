@@ -1,0 +1,113 @@
+
+> nft-trend-radar@0.5.0 test
+> node --experimental-strip-types --test test/*.test.ts
+
+TAP version 13
+# (node:1073) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: research feed rejects missing fields
+ok 1 - research feed rejects missing fields
+  ---
+  duration_ms: 1.411092
+  type: 'test'
+  ...
+# Subtest: item research requires verified fresh bids
+ok 2 - item research requires verified fresh bids
+  ---
+  duration_ms: 1.212512
+  type: 'test'
+  ...
+# (node:1079) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: accumulation and supply contraction
+ok 3 - accumulation and supply contraction
+  ---
+  duration_ms: 1.539516
+  type: 'test'
+  ...
+# Subtest: missing supply abstains
+ok 4 - missing supply abstains
+  ---
+  duration_ms: 0.267844
+  type: 'test'
+  ...
+# Subtest: future history ignored
+ok 5 - future history ignored
+  ---
+  duration_ms: 0.3773
+  type: 'test'
+  ...
+# Subtest: fair value excludes future and duplicate observations
+ok 6 - fair value excludes future and duplicate observations
+  ---
+  duration_ms: 0.459594
+  type: 'test'
+  ...
+# Subtest: fees can erase spread
+ok 7 - fees can erase spread
+  ---
+  duration_ms: 0.526726
+  type: 'test'
+  ...
+# Subtest: wallet flow deduplicates and flags self trades
+ok 8 - wallet flow deduplicates and flags self trades
+  ---
+  duration_ms: 0.426254
+  type: 'test'
+  ...
+# (node:1080) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: native Snapshot integration
+ok 9 - native Snapshot integration
+  ---
+  duration_ms: 1.516201
+  type: 'test'
+  ...
+# Subtest: does not mix markets or collections
+ok 10 - does not mix markets or collections
+  ---
+  duration_ms: 0.279242
+  type: 'test'
+  ...
+# (node:1106) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:1106) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# Subtest: validation rejects invalid counts
+ok 11 - validation rejects invalid counts
+  ---
+  duration_ms: 0.905518
+  type: 'test'
+  ...
+# Subtest: SQLite dedup and future exclusion
+ok 12 - SQLite dedup and future exclusion
+  ---
+  duration_ms: 1.154194
+  type: 'test'
+  ...
+# Subtest: Alpha abstains without past evidence
+ok 13 - Alpha abstains without past evidence
+  ---
+  duration_ms: 0.256677
+  type: 'test'
+  ...
+# Subtest: replay empty is not profitable
+ok 14 - replay empty is not profitable
+  ---
+  duration_ms: 0.231019
+  type: 'test'
+  ...
+# Subtest: drawdown calculated
+ok 15 - drawdown calculated
+  ---
+  duration_ms: 0.259042
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 408.707878

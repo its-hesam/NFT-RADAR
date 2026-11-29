@@ -1,0 +1,11 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {strategies,fairValue,netOpportunity,walletFlow} from '../src/research.ts';
+const day=86400000,now=40*day;
+const prior={time:now-day,floor:10,sales:20,volume:200,listed:100,buyers:15};
+const current={...prior,time:now,sales:40,volume:400,listed:70,buyers:30};
+test('accumulation and supply contraction',()=>{const r=strategies(current,[prior]);assert.equal(r[1].status,'candidate');assert.equal(r[2].status,'candidate');});
+test('missing supply abstains',()=>assert.equal(strategies({...current,listed:undefined},[prior])[2].status,'unavailable'));
+test('future history ignored',()=>assert.equal(strategies(current,[{...prior,time:now+day}])[0].status,'unavailable'));
+const item={model:'a',backdrop:'b',symbol:'c'};const sales=Array.from({length:5},(_,i)=>({...item,id:String(i),time:now-i*1000,price:10+i,buyer:'x',seller:'y'}));
+test('fair value excludes future and duplicate observations',()=>{assert.equal(fairValue(item,[...sales,{...sales[0],id:'future',time:now+1,price:999},sales[0]],now)?.median,12);assert.equal(fairValue(item,sales.slice(0,4),now),null);});
+test('fees can erase spread',()=>{assert.ok(netOpportunity(10,11,.02,.08,.2)!.net<0);assert.equal(netOpportunity(10,11,0,1,0),null);});
+test('wallet flow deduplicates and flags self trades',()=>{const r=walletFlow([...sales,sales[0],{...sales[0],id:'self',seller:'x'}],now);assert.equal(r.selfTrades,1);assert.equal(r.wallets[0].net,60);});

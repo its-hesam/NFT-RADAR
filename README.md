@@ -1,1 +1,15 @@
-# NFT-RADAR
+# NFT RADAR — standalone TypeScript research build (0.5.0)
+
+Independent reconstruction based on the inspected v0.4.0 GitHub source and previous TypeScript research bundle. This is NOT a byte-for-byte clone, production-certified release, or complete implementation of PROJECT_SPEC.md. No Python or runtime dependencies. The original repository has not been modified. Keep your original repository and back up SQLite before trying this build.
+
+## Run
+Node >=22.13. Copy `.env.example` to `.env`, configure a private bot token, numeric owner chat ID and authorized normalized feed URL. `docker compose up -d --build` or `node --env-file=.env --experimental-strip-types src/main.ts`. Run `npm test`. Do not run two instances using the same bot token. The code is read-only research; paper entries are manually entered, not transactions.
+
+## Feed contract
+`FEED_URL`: JSON array of `{collection,market,floor,volume24h,sales24h,buyers24h?,listedCount?,timestamp}`; prices/volume in TON, timestamp Unix milliseconds. Must be real authorized data from your own provider/aggregator. `RESEARCH_FEED_URL` is optional and returns `{sales:[],listings:[],bids:[],events:[]}`; see `src/market-research.ts` for typed schemas. All monetary values must be TON, sale IDs canonical and unique, times in milliseconds, `transferVerified` must originate from a trusted source; the bot does not verify execution. Item ID must be the same across venues. No direct Portals integration in this reconstruction; do not convert GRAM to TON implicitly. No fabricated provider APIs. Optional data unavailable means no item estimates.
+
+## Implemented
+Collection snapshot validation, SQLite storage/dedup, reconstructed fixed Alpha score/gates, five independent research heuristics, item comparable median/IQR, wallet net flow/self-trade flags, net bid/ask calculator, event display, private Telegram menu, watchlist, manual portfolio, alert throttle, signal records, manual paper ledger and historical floor simulation. Alpha remains the alert gate; strategies do not constitute a validated combined model. Fees (2% entry, 5% exit, 0.1 TON transfer) are assumptions, not official fees. MAX_PRICE_TON is also the aggregate paper entry budget (excluding fees). Existing tables retained where possible; original alert keys differ, so use a separate database until migration reviewed.
+
+## Not complete
+Direct live marketplace adapters including Portals, MarketApp, MRKT, Tonnel, Getgems, Fragment, Telegram Market, Gates, SalesTracker and TON API; historical event ingestion; verified smart-money profitability; robust wash-trading analysis; exact integer money arithmetic; order-book depth; calibrated event-driven/ensemble/ML strategies; full portfolio risk and exit alerts; executable walk-forward backtests; source health and production security audit. Item research is a stateless optional-feed view, not a persisted sales pipeline. The manual ledger does not simulate fills. No live Telegram or provider verification. Unit tests are not proof of trading profit. Do not deploy as a drop-in replacement without review.
