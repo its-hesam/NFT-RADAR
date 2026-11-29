@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {PortalHistory,portalMomentum,type Observation} from '../src/portal-history.ts';
+import {parsePortals} from '../src/portals.ts';
+const now=1700000000000,H=3600000;
+const row=(time:number,volume=100,floor=10):Observation=>({id:'a',name:'Gift',time,volume,floor});
+const history=[row(now-4*H),...Array.from({length:8},(_,i)=>row(now-(i+1)*24*H))];
+test('Portals momentum requires history and ignores future observations',()=>{assert.equal(portalMomentum(row(now,250,10.4),[row(now+H)]).score,null);assert.equal(portalMomentum(row(now,250,10.4),history).status,'volume watch');assert.equal(portalMomentum(row(now,250,20),history).status,'monitor');});
+test('Portals native observations persist and deduplicate',()=>{const db=new DatabaseSync(':memory:');try{const p=new PortalHistory(db);const rows=parsePortals({collections:[{id:'a',name:'Gift',floor_price:'10',day_volume:'100',supply:'50'}]});assert.equal(rows.length,1);p.save(rows,now);p.save(rows,now);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM portal_observations').get()?.n,1);assert.equal(p.ranks(rows,now)[0].score,null);}finally{db.close();}});
